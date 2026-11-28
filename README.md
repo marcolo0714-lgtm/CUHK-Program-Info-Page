@@ -61,12 +61,18 @@ and major-specific minor availability filtering.
 5. Deploy only `site/` to Vercel or Cloudflare Pages. The root minor and
    `/major` URLs redirect to their newest available admission years.
 
-Programme pages use extensionless canonical URLs. Each major requirement scheme
-has its own linked page; old `?scheme=` bookmarks still open the matching scheme.
+Each major/minor has one extensionless URL under `/majors/` or `/minors/`,
+containing all available admission years and requirement schemes. Selectors update
+bookmark fragments such as `#year=2025_26&scheme=standard-requirement`; the base URL
+opens the latest standard requirements. Without JavaScript, all requirements are
+shown sequentially. Old year/scheme URLs permanently redirect to their replacement.
+`site_generator/programme_routes.json` explicitly maps source filenames to stable
+programme slugs; add a mapping when introducing or renaming a programme.
 Requirements, course codes, titles, and term availability remain in the HTML.
 Shared CSS/scripts and course details live under `site/assets/`; schedules and
 prerequisites load when their course table opens, with a full-details fallback.
-Deploy these assets together with the HTML. The build enforces a 1.5 MB HTML limit.
+Deploy these assets together with the HTML. Consolidated HTML has no size cutoff.
+The build verifies that every year/scheme and its requirement text/course rows survive consolidation.
 
 For local previews, open `site/index.html` directly or run
 `python -m http.server 8000 --directory site` and visit `http://localhost:8000/`.
@@ -77,10 +83,20 @@ Sitemap modification dates track meaningful page and course-detail changes, rath
 than every rebuild. Keep `site_generator/site_tempdata/page_freshness.json` across
 builds to preserve that history. The first build establishes today's baseline.
 
+
+For the URL-consolidation experiment, deploy the generated redirects on both hosts,
+resubmit `/sitemap.xml` in Search Console, and record the actual deployment date.
+No Change of Address request is needed because the domain remains unchanged.
+The pre-migration baseline is saved in
+`site_generator/site_tempdata/url_consolidation_baseline.json`. Compare combined
+old/new URL performance after deployment; a lower indexed-page count is expected.
+Keep permanent redirects in place for at least one year.
+
 Build variants:
 
 ```powershell
-# Limit the build to selected admission years.
+# Select years for checker-data rebuilding / optional major JSON reparsing.
+# Consolidated programme pages always include every available source year.
 python -m site_generator.generate_all_sites --minor-year 2026_27 --major-year 2026_27
 
 # Reparse saved major source HTML before building the site.
@@ -191,15 +207,16 @@ programme snapshot. Run the unified build after regeneration.
 │   ├── checker_data.json               # Course catalog (year-agnostic)
 │   ├── sitemap.xml, robots.txt, _redirects
 │   ├── assets/                         # Shared CSS/JS and deferred course details
+│   ├── majors/, minors/                # One detail page per programme, all years/schemes
 │   ├── {year}/
 │   │   ├── index.html                  # Minor programme list
 │   │   ├── checker.html                # Interactive checker
-│   │   └── minors/                     # Detail pages
+│   │   └── minors/                     # Legacy redirect fallbacks
 │   └── major/
 │       ├── index.html                  # Redirects to newest major year
 │       └── {year}/
 │           ├── index.html              # Complete major programme list
-│           └── majors/                 # Major detail pages
+│           └── majors/                 # Legacy redirect fallbacks
 ├── site_generator/                     # Static-site rendering and verification
 │   ├── generate_all_sites.py           # Recommended complete build command
 │   ├── generate_minor_site.py          # Minor JSON → site/{year}/
@@ -208,6 +225,9 @@ programme snapshot. Run the unified build after regeneration.
 │   ├── minor_course_index.py           # Course-to-minor membership lookup
 │   ├── site_metadata.py                # SEO, discovery, and schedule-date helpers
 │   ├── publication.py                  # Compact HTML, canonical links, shared assets
+│   ├── programme_routes.json/.py       # Stable programme identities and legacy URL map
+│   ├── programme_pages.py              # Combine all years/schemes, shared selection UI
+│   ├── verify_programmes.py            # Completeness and migration verification
 │   ├── course_schedule_updated_on.txt  # Persisted schedule footer date
 │   └── site_tempdata/                  # Checker data and sitemap date history
 │       ├── checker_minors_{year}.json

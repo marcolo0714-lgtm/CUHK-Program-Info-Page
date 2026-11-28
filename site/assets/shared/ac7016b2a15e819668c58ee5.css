@@ -1,0 +1,9 @@
+
+body:not(.programme-enhanced) .programme-selector { display:none; }
+.programme-enhanced .programme-panel[hidden] { display:none; }
+.programme-enhanced .programme-heading { display:none; }
+#programmeSchemePicker[hidden] { display:none; }
+.programme-panel { scroll-margin-top:9rem; }
+#programmeSelectionNotice { padding:9px; border:0.9px solid var(--border); border-radius:5.4px; }
+
+html { font-size:90%; }

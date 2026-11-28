@@ -18,6 +18,7 @@ INFO_CSS = """
 .programme-suggestions [role=option]:hover,
 .programme-suggestions [aria-selected=true] { background:#e8f0fe; }
 .site-info-actions .year-select { margin:0; }
+.bar-controls > .bar-year-select { margin:0; }
 .site-info-actions > * { min-height:32px; }
 .bar-controls > :is(.bar-year-select, .site-info-button, .settings-toggle) {
     height:32px; padding:4px 10px; border:1px solid var(--border); border-radius:6px;

@@ -55,6 +55,12 @@ COURSE_INFO_DIR = REPOSITORY_ROOT / "course_extraction" / "course_info"
 
 def _write_generated(path, content):
     """Atomically replace generated text, including OneDrive placeholder files."""
+    try:
+        from .programme_pages import queue_detail
+    except ImportError:
+        from programme_pages import queue_detail
+    if queue_detail(path, content):
+        return
     path = Path(path)
     temporary = path.with_name(f".{path.name}.tmp")
     payload = prepare_page(content, path).encode("utf-8")
@@ -1828,5 +1834,11 @@ def generate(year):
 
 
 if __name__ == "__main__":
-    for yr in TARGET_YEARS:
-        generate(yr)
+    try:
+        from .programme_pages import collect_programmes
+    except ImportError:
+        from programme_pages import collect_programmes
+    with collect_programmes('minors'):
+        for yr in _detect_years():
+            generate(yr)
+    write_discovery_files(REPOSITORY_ROOT / 'site')

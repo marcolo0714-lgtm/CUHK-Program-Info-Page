@@ -2033,6 +2033,7 @@ function scoreMinor(minorData, studentCourses, courseIndex) {
 
   return {
     title: minorData.title,
+    programme_url: minorData.programme_url || '',
     faculty: minorData.faculty,
     description: minorData.description || '',
     sections: sections,
@@ -2076,6 +2077,10 @@ function buildResultCard(result, index) {
 
   // Detail section
   html += '<div class="result-detail" id="detail-' + index + '">';
+  if (result.programme_url) {
+    var programmeUrl = window.publicationLink ? window.publicationLink(result.programme_url) : result.programme_url;
+    html += '<p><a href="' + programmeUrl + '">View full minor requirements</a></p>';
+  }
   if (result.description) {
     html += '<div class="detail-row" style="margin-bottom:10px;color:var(--muted);font-size:.88em;">' + result.description + '</div>';
   }
@@ -2458,6 +2463,14 @@ def generate(year):
         if direct_eq:
             minor["notes_eq_targets"] = direct_eq
     merged = {"courses": courses_obj["courses"], "minors": minors_obj["minors"]}
+    try:
+        from .programme_routes import rewrite_url
+        from .publication import relative_site_url
+    except ImportError:
+        from programme_routes import rewrite_url
+        from publication import relative_site_url
+    for stem, minor in merged['minors'].items():
+        minor['programme_url'] = relative_site_url(rewrite_url(f'minors/{stem}.html', OUTPUT_FILE), OUTPUT_FILE)
     checker_data = json.dumps(merged, ensure_ascii=False)
 
     site_dir = BASE / "site"

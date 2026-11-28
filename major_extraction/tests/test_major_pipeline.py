@@ -10,13 +10,33 @@ from major_extraction.generate_major_json import (
     logical_row_cells,
 )
 from site_generator.generate_major_site import format_info, format_schedule, scheme_total_units
-from site_generator.generate_all_sites import link_target_exists
+from site_generator.generate_all_sites import link_target_exists, resolve_local_link
+from site_generator.programme_routes import programme_catalogue
 
 ROOT = Path(__file__).resolve().parents[2]
 YEAR = "2026_27"
 JSON_DIR = ROOT / "major_extraction" / "major_json" / YEAR
 HTML_DIR = ROOT / "major_extraction" / "major_html" / YEAR
 SITE_DIR = ROOT / "site" / "major" / YEAR
+
+
+def programme_file(filename, kind='majors'):
+    stem = Path(filename).stem
+    for route, record in programme_catalogue()[0].items():
+        if record['kind'] == kind and any(entry['stem'] == stem for entry in record['years'].values()):
+            return ROOT / 'site' / (route.lstrip('/') + '.html')
+    raise AssertionError(f'No programme route for {filename}')
+
+
+def major_pages():
+    return [ROOT / 'site' / (route.lstrip('/') + '.html')
+            for route, record in programme_catalogue()[0].items()
+            if record['kind'] == 'majors' and YEAR in record['years']]
+
+
+def programme_panel(page, scheme=None):
+    panels = page.select(f'.programme-panel[data-year="{YEAR}"]')
+    return next(panel for panel in panels if panel.get('data-scheme') == scheme) if scheme else next(panel for panel in panels if panel.get('data-default') == 'true')
 
 
 def read_presentation(path):
@@ -237,31 +257,14 @@ def test_computer_science_exposes_standard_senior_and_double_degree_requirements
     assert len(actual_concentrations[-1]["subsections"][0]["codes"]) > 400
 
     page = BeautifulSoup(
-        (SITE_DIR / "majors" / "B.Sc._in_Computer_Science.html").read_text(encoding="utf-8"),
+        programme_file("B.Sc._in_Computer_Science.html").read_text(encoding="utf-8"),
         "html.parser",
     )
-    selector = page.find("select", id="requirementSchemeSelect")
-    assert selector is not None
-    assert [option.get_text(strip=True) for option in selector.find_all("option")] == [
-        scheme["title"] for scheme in schemes
-    ]
-    panels = page.select("section.requirement-scheme")
-    assert len(panels) == 1
-    assert len([panel for panel in panels if not panel.has_attr("hidden")]) == 1
-    content = page.select_one(".content-inner")
-    content_children = [child for child in content.children if getattr(child, "name", None)]
-    picker = selector.find_parent(class_="requirement-scheme-picker")
-    page_heading = content.find("h1", recursive=False)
-    assert content_children.index(picker) < content_children.index(page_heading)
-    assert page_heading.find(id="activeRequirementSchemeTitle").get_text(" ", strip=True) == "— Standard Requirement"
-    assert page_heading.find(id="activeRequirementSchemeUnits").get_text(" ", strip=True) == "75 units"
-    assert not page.select(".requirement-scheme-title")
-    assert all(option.has_attr("data-units") for option in selector.find_all("option"))
-    degree_url = selector.find("option", value=schemes[2]["id"])["data-url"]
-    degree_page = BeautifulSoup(
-        (SITE_DIR / "majors" / (degree_url + ".html")).read_text(encoding="utf-8"), "html.parser"
-    )
-    double_degree = degree_page.find("section", attrs={"data-requirement-scheme": schemes[2]["id"]})
+    assert page.find('select', id='programmeScheme') is not None
+    panels = page.select(f'.programme-panel[data-year="{YEAR}"]')
+    assert [panel['data-label'] for panel in panels] == [scheme['title'] for scheme in schemes]
+    assert programme_panel(page).select_one('.programme-heading .unit-tag').get_text(' ', strip=True) == '75 units'
+    double_degree = programme_panel(page, schemes[2]['id'])
     assert [heading.get_text(" ", strip=True) for heading in double_degree.select(".degree-part-title")] == [
         "1st Degree: Bachelor of Science (Computer Science) 75 units",
         "2nd Degree: Bachelor of Business Administration (Integrated BBA Programme) 56-60 units",
@@ -300,9 +303,8 @@ def test_single_requirement_page_does_not_show_a_scheme_selector():
         for programme in load_programmes()
         if not programme.get("requirement_schemes")
     )
-    page = BeautifulSoup((SITE_DIR / "majors" / f"{filename}.html").read_text(encoding="utf-8"), "html.parser")
-    assert page.find(id="requirementSchemeSelect") is None
-    assert len(page.select("section.requirement-scheme")) == 1
+    page = BeautifulSoup(programme_file(f"{filename}.html").read_text(encoding="utf-8"), "html.parser")
+    assert len(page.select(f'.programme-panel[data-year="{YEAR}"]')) == 1
 
 
 def test_course_codes_are_canonical():
@@ -368,7 +370,7 @@ def test_biomed_expands_csci_groups_with_a_section_level_course_table():
         assert csci_group["collapse_course_table"] is True
         assert csci_group["codes"] and all(code.startswith("CSCI ") for code in csci_group["codes"])
 
-    page = BeautifulSoup((SITE_DIR / "majors" / "B.Eng._in_Biomedical_Engineering.html").read_text(encoding="utf-8"), "html.parser")
+    page = BeautifulSoup(programme_file("B.Eng._in_Biomedical_Engineering.html").read_text(encoding="utf-8"), "html.parser")
     csci_headings = [tag for tag in page.find_all(["h3", "h4"]) if tag.get_text(strip=True).startswith("CSCI Courses")]
     section_heading = next(tag for tag in csci_headings if "depth-0" in tag.parent.get("class", []))
     assert section_heading.find_next_sibling("details", class_="course-details") is not None
@@ -733,7 +735,7 @@ def test_every_explicit_pre_total_source_course_survives_parsing():
 
 
 def test_generated_pages_include_requested_course_fields_only():
-    pages = sorted(path for path in (SITE_DIR / "majors").glob("*.html") if "--" not in path.stem)
+    pages = sorted(path for path in major_pages() if "--" not in path.stem)
     assert len(pages) == 89
     sample = read_presentation(pages[0])
     assert "Term 1" in sample and "Term 2" in sample
@@ -766,7 +768,7 @@ def test_generated_pages_include_requested_course_fields_only():
     assert 'id="input-text"' not in sample
     placeholder = '<p class="meta">Course requirement</p>'
     assert all(placeholder not in page.read_text(encoding="utf-8") for page in pages)
-    assert 'href="Engineering_ELITE_Stream"' in sample
+    assert programme_file('Engineering_ELITE_Stream.html').stem + '#year=2026_27' in sample
 
 
 def test_term_1_schedule_groups_sections_and_deduplicates_meeting_times():
@@ -790,21 +792,21 @@ def test_generated_index_and_sidebar_links_resolve():
     index = BeautifulSoup((SITE_DIR / "index.html").read_text(encoding="utf-8"), "html.parser")
     card_links = [link.get("href") for link in index.select(".card-grid > a")]
     assert len(card_links) == 89
-    assert all(link_target_exists(SITE_DIR / href) for href in card_links)
+    assert all(link_target_exists(resolve_local_link(SITE_DIR / "index.html", href)) for href in card_links)
     assert {heading.get_text(strip=True) for heading in index.select(".container > h2")} == {
         "Arts", "Business Administration", "Education", "Engineering", "Law",
         "Medicine", "Others", "Science", "Social Science",
     }
 
-    for page in (SITE_DIR / "majors").glob("*.html"):
+    for page in major_pages():
         soup = BeautifulSoup(page.read_text(encoding="utf-8"), "html.parser")
         assert soup.find("h1") is not None
         for link in soup.select(".sidebar a, .page-nav a"):
-            assert link_target_exists(page.parent / link["href"]), (page.name, link["href"])
+            assert link_target_exists(resolve_local_link(page, link["href"])), (page.name, link["href"])
 
 
 def test_nonstandard_medicine_degree_is_fully_transcribed():
-    page = (SITE_DIR / "majors" / "M.B.,_Ch.B.html").read_text(encoding="utf-8")
+    page = programme_file("M.B.,_Ch.B.html").read_text(encoding="utf-8")
     assert "six-year undergraduate professional programme" in page
     assert "Recommended Course Pattern" not in page
     assert "MBChB Global Physician-Leadership Stream" in page
@@ -812,7 +814,7 @@ def test_nonstandard_medicine_degree_is_fully_transcribed():
 
 
 def test_generated_pages_include_vercel_analytics():
-    pages = [SITE_DIR / "index.html", *sorted((SITE_DIR / "majors").glob("*.html"))]
+    pages = [SITE_DIR / "index.html", *sorted(major_pages())]
     assert pages
     for page in pages:
         soup = BeautifulSoup(page.read_text(encoding="utf-8"), "html.parser")
@@ -822,7 +824,7 @@ def test_generated_pages_include_vercel_analytics():
 
 
 def test_enrolment_information_has_no_leading_spacing():
-    sample = read_presentation(next((SITE_DIR / "majors").glob("*.html")))
+    sample = read_presentation(next(iter(major_pages())))
     assert ".enrol-text { margin:0;" in sample
     assert ".enrol-text { margin-top:" not in sample
     assert ".prereq-indent { text-indent:0; }" in sample
@@ -869,7 +871,7 @@ def test_enrolment_information_uses_minor_page_line_break_rules():
 
 
 def test_sidebar_is_collapsible_and_content_uses_wide_layout_on_all_devices():
-    sample = read_presentation(next((SITE_DIR / "majors").glob("*.html")))
+    sample = read_presentation(next(iter(major_pages())))
     soup = BeautifulSoup(sample, "html.parser")
     button = soup.find("button", class_="sidebar-toggle")
     sidebar = soup.find("aside", id="majorSidebar")
@@ -904,16 +906,13 @@ def test_navigation_qol_and_double_degree_totals_are_rendered():
     assert all(scheme_total_units(scheme) for scheme in double_degrees)
 
     computer = BeautifulSoup(
-        (SITE_DIR / "majors" / "B.Eng._in_Computer_Engineering.html").read_text(encoding="utf-8"),
+        programme_file("B.Eng._in_Computer_Engineering.html").read_text(encoding="utf-8"),
         "html.parser",
     )
-    double_degree = next(
-        option for option in computer.select("#requirementSchemeSelect option")
-        if "Double Degree" in option.get_text(" ", strip=True)
-    )
-    assert double_degree["data-units"] == "131-135"
+    double_degree = next(panel for panel in computer.select(f'.programme-panel[data-year="{YEAR}"]') if "Double Degree" in panel["data-label"])
+    assert double_degree.select_one(".programme-heading .unit-tag").get_text(" ", strip=True) == "131-135 units"
     assert computer.select_one(".breadcrumb").get_text(" ", strip=True) == "B.Eng. in Computer Engineering"
-    assert computer.select_one(".sidebar-header .sidebar-home")["href"] == "../"
+    assert computer.select_one(".sidebar-header .sidebar-home")["href"] == "../major/2026_27/"
     assert computer.select_one(".sidebar-header .sidebar-home").get_text(" ", strip=True).startswith("Home")
     assert [legend.get_text(strip=True) for legend in computer.select(".settings-group legend")] == [
         "Column", "Row", "Table",
@@ -921,34 +920,34 @@ def test_navigation_qol_and_double_degree_totals_are_rendered():
     footer = computer.select_one(".site-footer")
     assert footer.select_one(".footer-sources") is not None
     assert footer.select_one(".footer-update") is not None
-    computer_heading = computer.find("h1")
-    assert computer_heading.contents[-1].get("id") == "activeRequirementSchemeUnits"
+    computer_heading = programme_panel(computer).select_one(".programme-heading")
+    assert computer_heading.select_one(".unit-tag") is not None
 
     single_scheme = BeautifulSoup(
-        (SITE_DIR / "majors" / "B.Sc._in_Biomedical_Sciences.html").read_text(encoding="utf-8"),
+        programme_file("B.Sc._in_Biomedical_Sciences.html").read_text(encoding="utf-8"),
         "html.parser",
     )
-    single_heading = single_scheme.find("h1")
+    single_heading = programme_panel(single_scheme).select_one(".programme-heading")
     assert single_heading.contents[-1].get_text(" ", strip=True) == "70 units"
     assert "CUHK Major Requirements (2026–27)" in single_heading.get_text(" ", strip=True)
 
     coterminal = BeautifulSoup(
-        (SITE_DIR / "majors" / "B.A._(Chinese_Language_Studies)_and_B.Ed._(Chinese_Language_Education).html")
+        programme_file("B.A._(Chinese_Language_Studies)_and_B.Ed._(Chinese_Language_Education).html")
         .read_text(encoding="utf-8"),
         "html.parser",
     )
-    assert coterminal.select_one("h1 .unit-tag").get_text(" ", strip=True) == "117 units"
+    assert programme_panel(coterminal).select_one(".programme-heading .unit-tag").get_text(" ", strip=True) == "117 units"
 
     minor = BeautifulSoup(
-        (ROOT / "site" / YEAR / "minors" / "Computer_Science.html").read_text(encoding="utf-8"),
+        programme_file("Computer_Science.html", "minors").read_text(encoding="utf-8"),
         "html.parser",
     )
     assert minor.select_one(".breadcrumb").get_text(" ", strip=True) == "Computer Science"
-    assert minor.select_one(".sidebar-header .sidebar-home")["href"] == "../"
+    assert minor.select_one(".sidebar-header .sidebar-home")["href"] == "../2026_27/"
     assert minor.select_one(".sidebar-header .sidebar-home").get_text(" ", strip=True).startswith("Home")
     assert [legend.get_text(strip=True) for legend in minor.select(".settings-group legend")] == [
         "Column", "Row", "Table",
     ]
-    minor_meta = minor.select_one(".title-row + .admit-year").get_text(" ", strip=True)
+    minor_meta = programme_panel(minor).select_one(".admit-year").get_text(" ", strip=True)
     assert minor_meta.startswith("Faculty:")
     assert "Applicable to students admitted in 2026-27." in minor_meta

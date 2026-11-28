@@ -140,33 +140,41 @@ def test_freshness_tracks_checker_data_version(tmp_path):
         assert site_metadata.page_freshness([page], tmp_path)["/checker"] != "2020-01-01"
 
 
-def test_generated_scheme_pages_have_unique_canonicals_and_complete_requirements():
+def test_consolidated_programmes_preserve_every_year_scheme_and_redirect():
+    from site_generator.verify_programmes import verify_programmes
+    verify_programmes()
+
+
+def test_programme_routes_merge_years_without_merging_distinct_degrees():
+    from site_generator.programme_routes import programme_catalogue, rewrite_url
+    catalogue, legacy = programme_catalogue()
+    assert '/majors/computer-science' in catalogue
+    assert len(catalogue['/majors/computer-science']['years']) == 3
+    assert legacy['/2025_26/minors/HB_Minor_Programme_in_Hong_Kong_Sign_Language'] == legacy['/2025_26/minors/Hong_Kong_Sign_Language']
+    assert len([r for r in catalogue if 'early-childhood-education' in r]) == 2
     root = Path(__file__).resolve().parents[1]
-    for year in ("2024_25", "2025_26", "2026_27"):
-        for source in (root / "major_extraction/major_json" / year).glob("*.json"):
-            data = json.loads(source.read_text(encoding="utf-8"))
-            schemes = data.get("requirement_schemes", [])
-            if not schemes:
-                continue
-            default = next(
-                (scheme for scheme in schemes if scheme.get("kind") == "standard"),
-                next((scheme for scheme in schemes if scheme.get("default")), schemes[0]),
-            )
-            for scheme in schemes:
-                stem = source.stem if scheme is default else source.stem + "--" + scheme["id"]
-                path = root / "site/major" / year / "majors" / (stem + ".html")
-                soup = BeautifulSoup(path.read_text(encoding="utf-8"), "html.parser")
-                assert path.stat().st_size <= 1_500_000, path
-                assert soup.find("link", rel="canonical")["href"] == (
-                    f"https://cuhk-minor.coffeebreak.work/major/{year}/majors/{stem}"
-                )
-                panels = soup.select("section.requirement-scheme")
-                assert len(panels) == 1 and not panels[0].has_attr("hidden"), path
-                assert panels[0]["data-requirement-scheme"] == scheme["id"], path
-                expected_sections = sum(len(part.get("sections", [])) for part in scheme["parts"])
-                assert len(panels[0].find_all("h2")) >= expected_sections, path
-                selector = soup.find(id="requirementSchemeSelect")
-                if selector:
-                    assert selector.find("option", selected=True)["value"] == scheme["id"], path
-                    assert len(selector.find_all("option")) == len(schemes), path
-                    assert not soup.select('nav[aria-label="Requirement schemes"]'), path
+    assert rewrite_url('minors/Computer_Science.html', root / 'site/2025_26/index.html') == '/minors/computer-science#year=2025_26'
+    assert rewrite_url('../majors/B.Sc._in_Computer_Science.html?scheme=senior-entry', root / 'site/major/2025_26/majors/example.html') == '/majors/computer-science#year=2025_26&scheme=senior-entry'
+
+
+def test_requirement_fingerprint_detects_missing_and_changed_course_rows():
+    from site_generator.verify_programmes import requirements_digest
+    panel = BeautifulSoup('<section><h2>Required courses</h2><p>Complete 6 units.</p><table><tr><td class="col-code">CSCI 1001</td><td class="col-title">Computing</td><td class="col-prereq">Original prerequisite</td></tr></table></section>', 'lxml').section
+    original = requirements_digest(panel)
+    panel.select_one('.col-prereq').string = 'Deferred prerequisite'
+    assert requirements_digest(panel) == original
+    panel.select_one('.col-title').string = 'Wrong title'
+    assert requirements_digest(panel) != original
+    panel.select_one('.col-title').string = 'Computing'
+    panel.tr.decompose()
+    assert requirements_digest(panel) != original
+
+
+def test_route_rewriting_preserves_javascript_html_concatenation():
+    from site_generator.programme_routes import rewrite_links
+    root = Path(__file__).resolve().parents[1]
+    script = "<script>html += '<a href=\"' + programmeUrl + '\">View requirements</a>';</script>"
+    markup = script + '<a href="minors/Computer_Science.html">Computer Science</a>'
+    result = rewrite_links(markup, root / 'site/2025_26/checker.html')
+    assert script in result
+    assert '/minors/computer-science#year=2025_26' in result

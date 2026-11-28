@@ -101,26 +101,11 @@ def verify_internal_links() -> None:
 
 
 def verify_expected_pages(major_years: list[str]) -> None:
-    for year in major_years:
-        expected = set()
-        for path in (ROOT / "major_extraction" / "major_json" / year).glob("*.json"):
-            data = json.loads(path.read_text(encoding="utf-8"))
-            expected.add(path.with_suffix(".html").name)
-            schemes = data.get("requirement_schemes", [])
-            default = next(
-                (scheme for scheme in schemes if scheme.get("kind") == "standard"),
-                next((scheme for scheme in schemes if scheme.get("default")), schemes[0] if schemes else None),
-            )
-            expected.update(
-                f'{path.stem}--{scheme["id"]}.html' for scheme in schemes if scheme is not default
-            )
-        actual = {path.name for path in (SITE / "major" / year / "majors").glob("*.html")}
-        if expected != actual:
-            raise RuntimeError(
-                f"Major pages mismatch for {year}: missing {sorted(expected - actual)}, "
-                f"unexpected {sorted(actual - expected)}"
-            )
-    print("Generated-page count check: OK")
+    try:
+        from .verify_programmes import verify_programmes
+    except ImportError:
+        from verify_programmes import verify_programmes
+    verify_programmes()
 
 
 def verify_javascript() -> None:
@@ -169,15 +154,18 @@ def build(args: argparse.Namespace) -> None:
         run_script("minor_planner/generate_checker_data.py", *year_args)
     for year_args in year_arguments(args.minor_year):
         run_script("site_generator/generate_checker_page.py", *year_args)
-    for year_args in year_arguments(args.minor_year):
-        run_script("site_generator/generate_minor_site.py", *year_args)
+    run_script("site_generator/generate_minor_site.py")
 
     major_years = args.major_year or discover_major_years()
     if args.rebuild_major_json:
         for year in major_years:
             run_script("major_extraction/generate_major_json.py", "--year", year)
-    for year in major_years:
-        run_script("site_generator/generate_major_site.py", "--year", year)
+    run_script("site_generator/generate_major_site.py", "--year", max(discover_major_years()))
+    try:
+        from .programme_pages import refresh_selection_scripts
+    except ImportError:
+        from programme_pages import refresh_selection_scripts
+    refresh_selection_scripts()
 
     # This must run after both programme generators so the sitemap and
     # redirects contain every minor and major page.

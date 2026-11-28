@@ -189,11 +189,14 @@ def write_discovery_files(site_root: Path) -> None:
             for path in (year_dir / "index.html", year_dir / "checker.html")
             if path.exists()
         )
-        page_files.extend(sorted((year_dir / "minors").glob("*.html")))
+
     for year in major_years:
         year_dir = site_root / "major" / year
         page_files.append(year_dir / "index.html")
-        page_files.extend(sorted((year_dir / "majors").glob("*.html")))
+
+
+    for kind in ('majors', 'minors'):
+        page_files.extend(sorted((site_root / kind).glob('*.html')))
 
     urls = sorted(
         {absolute_url(_published_path(path, site_root)) for path in page_files}
@@ -223,28 +226,42 @@ def write_discovery_files(site_root: Path) -> None:
     if major_years:
         redirects.append(f"/major /major/{major_years[-1]}/ 301")
         redirects.append(f"/major/ /major/{major_years[-1]}/ 301")
-    redirects.append(
-        "/2025_26/minors/HB_Minor_Programme_in_Hong_Kong_Sign_Language "
-        "/2025_26/minors/Hong_Kong_Sign_Language 301"
-    )
+    try:
+        from .programme_routes import programme_catalogue
+    except ImportError:
+        from programme_routes import programme_catalogue
+    _, legacy = programme_catalogue()
+    redirects.extend(f'{old} {target} 308' for old, target in sorted(legacy.items()))
     redirects.extend(
         f'/{path.relative_to(site_root).as_posix()} {_published_path(path, site_root)} 308'
         for path in page_files
     )
-    redirects.append("/index.html /" + latest_minor + "/ 308")
+    redirects.append('/index.html /' + latest_minor + '/ 308')
     if major_years:
-        redirects.append("/major/index.html /major/" + major_years[-1] + "/ 308")
-    (site_root / "_redirects").write_text(
-        "\n".join(redirects) + "\n", encoding="utf-8"
-    )
-    config_path = Path(__file__).resolve().parents[1] / "vercel.json"
-    config = json.loads(config_path.read_text(encoding="utf-8"))
-    config["cleanUrls"] = True
-    for rule in config.get("redirects", []):
-        if rule["source"] == "/":
-            rule["destination"] = f"/{latest_minor}/"
-        elif rule["source"] in {"/major", "/major/"} and major_years:
-            rule["destination"] = f"/major/{major_years[-1]}/"
+        redirects.append('/major/index.html /major/' + major_years[-1] + '/ 308')
+    if len(redirects) > 2000 or any(len(rule) > 1000 for rule in redirects):
+        raise ValueError('Generated redirects exceed Cloudflare Pages static-rule limits')
+    (site_root / '_redirects').write_text('\n'.join(redirects) + '\n', encoding='utf-8')
+    config_path = Path(__file__).resolve().parents[1] / 'vercel.json'
+    config = json.loads(config_path.read_text(encoding='utf-8'))
+    config['cleanUrls'] = True
+    config['redirects'] = [
+        {'source': '/', 'destination': f'/{latest_minor}/', 'permanent': True},
+        *([{'source': path, 'destination': f'/major/{major_years[-1]}/', 'permanent': True}
+           for path in ['/major', '/major/']] if major_years else []),
+    ]
+    # Explicit clean and .html rules avoid normalization chains. Vercel allows
+    # 2,048 configuration redirects; Cloudflare's separate limit is checked above.
+    import re
+    for old, target in sorted(legacy.items()):
+        escaped = re.sub(r'([()+*?:{}])', r'\\\1', old)
+        config['redirects'].append({
+            'source': escaped,
+            'destination': target,
+            'permanent': True,
+        })
+    if len(config['redirects']) > 2048:
+        raise ValueError('Generated redirects exceed the Vercel configuration limit')
     config_text = json.dumps(config, indent=2) + "\n"
     config_path.write_text(config_text, encoding="utf-8")
     (site_root / "vercel.json").write_text(config_text, encoding="utf-8")

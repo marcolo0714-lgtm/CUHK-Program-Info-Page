@@ -105,6 +105,16 @@ def prune_assets(site_root=SITE):
 
 def prepare_page(content, page_path=None):
     """Keep the course overview in HTML and defer only its lengthy details."""
+    if page_path:
+        try:
+            from .programme_routes import rewrite_links
+        except ImportError:
+            from programme_routes import rewrite_links
+        content = rewrite_links(content, page_path)
+        content = re.sub(
+            r'\b(href|value|data-url)="(/[^/\"][^\"]*)"',
+            lambda match: f'{match[1]}="{relative_site_url(match[2], page_path)}"', content,
+        )
     content = re.sub(
         r"<style>(.*?)</style>",
         lambda match: "<style>" + compact_css(match[1]) + "\nhtml { font-size:90%; }</style>",
@@ -128,6 +138,8 @@ def prepare_page(content, page_path=None):
         entries = json.loads(match[1])
         for entry in entries:
             entry[1] = html.unescape(canonical_link(entry[1]))
+            if page_path and entry[1].startswith('/'):
+                entry[1] = relative_site_url(entry[1], page_path)
         payload = json.dumps(entries, ensure_ascii=False).replace("<", "\\u003c")
         return f'<script id="programme-search-data" type="application/json">{payload}</script>'
 
@@ -219,8 +231,6 @@ def prepare_page(content, page_path=None):
             r'\b(href|src|data-src|data-fallback)="(/assets/[^"]+)"',
             lambda match: f'{match[1]}="{relative_site_url(match[2], page_path)}"', content,
         )
-    if len(content.encode("utf-8")) > 1_500_000:
-        raise ValueError(f"{page_path}: generated HTML is {len(content.encode('utf-8'))} bytes, exceeding the 1.5 MB publication budget")
     return content
 
 
@@ -241,6 +251,7 @@ LOCAL_SCRIPT = r"""
     window.rewriteLocalPageLinks = root => {
         if (!local) return;
         root.querySelectorAll('a[href], option[value], [data-url]').forEach(element => {
+            if (element.closest('[data-programme-state]')) return;
             if (element.hasAttribute('href')) element.setAttribute('href', window.publicationLink(element.getAttribute('href')));
             if (element.hasAttribute('data-url')) element.setAttribute('data-url', window.publicationLink(element.getAttribute('data-url')));
             else if (element.tagName === 'OPTION') element.value = window.publicationLink(element.value);

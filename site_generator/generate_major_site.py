@@ -54,6 +54,12 @@ CURRENT_YEAR = ""
 
 def write_generated(path: Path, content: str) -> None:
     """Atomically replace generated text, including OneDrive placeholders."""
+    try:
+        from .programme_pages import queue_detail
+    except ImportError:
+        from programme_pages import queue_detail
+    if queue_detail(path, content):
+        return
     path = Path(path)
     temporary = path.with_name(f".{path.name}.tmp")
     payload = prepare_page(content, path).encode("utf-8")
@@ -1331,4 +1337,21 @@ if __name__ == "__main__":
     parser.add_argument("--faculty", default=None, help="Only include programmes affiliated with this faculty")
     parser.add_argument("--output-root", type=Path, default=PUBLIC)
     cli_args = parser.parse_args()
-    generate(cli_args.year, cli_args.output_root, cli_args.faculty)
+    try:
+        from .programme_pages import collect_programmes
+        from .site_metadata import write_discovery_files
+    except ImportError:
+        from programme_pages import collect_programmes
+        from site_metadata import write_discovery_files
+    if cli_args.output_root.resolve() != PUBLIC.resolve() or cli_args.faculty:
+        generate(cli_args.year, cli_args.output_root, cli_args.faculty)
+    else:
+        # Detail URLs contain every year; --year still selects the index to build last.
+        years = discover_available_years()
+        years = [year for year in years if year != cli_args.year] + [cli_args.year]
+        with collect_programmes('majors'):
+            for year in years:
+                generate(year)
+        # Root always selects the newest year, irrespective of --year.
+        write_generated(PUBLIC / 'index.html', f'<!doctype html><meta http-equiv="refresh" content="0;url={max(years)}/index.html"><title>CUHK Major Programmes</title>')
+        write_discovery_files(PUBLIC.parent)
