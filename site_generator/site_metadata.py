@@ -221,17 +221,20 @@ def write_discovery_files(site_root: Path) -> None:
         encoding="utf-8",
     )
 
+    # A real 404 page disables Cloudflare Pages' implicit SPA/homepage fallback.
+    (site_root / '404.html').write_text(
+        '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        '<meta name="robots" content="noindex,follow"><title>Page not found | CUHK Programme Information</title>'
+        '</head><body><h1>Page not found</h1><p>This address is no longer available.</p>'
+        '<p><a href="/">Browse current programme information</a></p></body></html>', encoding='utf-8'
+    )
+
     latest_minor = minor_years[-1]
     redirects = [f"/ /{latest_minor}/ 301"]
     if major_years:
         redirects.append(f"/major /major/{major_years[-1]}/ 301")
         redirects.append(f"/major/ /major/{major_years[-1]}/ 301")
-    try:
-        from .programme_routes import programme_catalogue
-    except ImportError:
-        from programme_routes import programme_catalogue
-    _, legacy = programme_catalogue()
-    redirects.extend(f'{old} {target} 308' for old, target in sorted(legacy.items()))
     redirects.extend(
         f'/{path.relative_to(site_root).as_posix()} {_published_path(path, site_root)} 308'
         for path in page_files
@@ -250,18 +253,7 @@ def write_discovery_files(site_root: Path) -> None:
         *([{'source': path, 'destination': f'/major/{major_years[-1]}/', 'permanent': True}
            for path in ['/major', '/major/']] if major_years else []),
     ]
-    # Explicit clean and .html rules avoid normalization chains. Vercel allows
-    # 2,048 configuration redirects; Cloudflare's separate limit is checked above.
-    import re
-    for old, target in sorted(legacy.items()):
-        escaped = re.sub(r'([()+*?:{}])', r'\\\1', old)
-        config['redirects'].append({
-            'source': escaped,
-            'destination': target,
-            'permanent': True,
-        })
-    if len(config['redirects']) > 2048:
-        raise ValueError('Generated redirects exceed the Vercel configuration limit')
+    # Retired year/scheme URLs deliberately have no redirects in this experiment.
     config_text = json.dumps(config, indent=2) + "\n"
     config_path.write_text(config_text, encoding="utf-8")
     (site_root / "vercel.json").write_text(config_text, encoding="utf-8")

@@ -8,7 +8,7 @@ import os
 import posixpath
 from pathlib import Path
 import re
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 
@@ -175,41 +175,9 @@ def prepare_page(content, page_path=None):
         # A deferred script works over file:// as well as HTTP; fetch(JSON) is
         # blocked by browsers for local files.
         url = asset("document.currentScript.courseDetails=" + payload + ";", ".js", "course-details")
-        fallback = (
-            '<!doctype html><html lang="en"><meta charset="utf-8">'
-            '<meta name="viewport" content="width=device-width,initial-scale=1">'
-            '<meta name="robots" content="noindex,follow"><title>Course schedules and enrolment information</title>'
-            + local_tag + '<h1>Course schedules and enrolment information</h1>'
-        )
-        fallback += "".join(re.findall(r"<style>.*?</style>", content, re.S))
-        # A complete standalone table view remains available without JavaScript.
-        tables = re.findall(r'<table\b[^>]*--course-.*?</table>', content, re.S)
-        fallback += "".join(tables)
-        fallback = re.sub(
-            r'<td colspan="4" data-course-detail="([^"]+)">.*?</td>',
-            lambda match: details[match[1]],
-            fallback, flags=re.S,
-        )
-        if page_path:
-            path = Path(page_path)
-            base = "/" + (path.relative_to(SITE).as_posix() if path.is_relative_to(SITE) else path.name)
-            fallback = re.sub(
-                r'href="([^"]+)"',
-                lambda match: f'href="{html.escape(urljoin(base, html.unescape(match[1])), quote=True)}"',
-                fallback,
-            )
-        # The fallback lives in assets/course-details, rather than alongside
-        # the programme page, and must also work without a web server.
-        fallback_path = SITE / "assets/course-details/fallback.html"
-        fallback = re.sub(
-            r'\b(href|src)="(/[^/"][^"]*)"',
-            lambda match: f'{match[1]}="{relative_site_url(match[2], fallback_path)}"', fallback,
-        )
-        fallback_url = asset(fallback + "</html>", ".html", "course-details")
         content = content.replace("</body>", (
-            f'<div id="course-detail-source" data-src="{url}" data-fallback="{fallback_url}"></div>'
-            '<noscript><p>For full teaching schedules and enrolment information, '
-            f'<a href="{fallback_url}">open course details</a>.</p></noscript></body>'
+            f'<div id="course-detail-source" data-src="{url}"></div>'
+            '<noscript><p>Enable JavaScript to view teaching schedules and enrolment information.</p></noscript></body>'
         ))
         content = content.replace("</body>", f'<script src="{asset(DETAIL_SCRIPT, ".js")}"></script></body>')
 
@@ -314,10 +282,7 @@ DETAIL_SCRIPT = r"""
                 retry.type = 'button';
                 retry.textContent = 'Retry loading course details';
                 retry.addEventListener('click', () => load(container));
-                const fallback = document.createElement('a');
-                fallback.href = source.dataset.fallback;
-                fallback.textContent = 'Open course details';
-                message.append(retry, ' · ', fallback);
+                message.append(retry);
                 container.append(message);
             }
         } finally {

@@ -65,12 +65,13 @@ Each major/minor has one extensionless URL under `/majors/` or `/minors/`,
 containing all available admission years and requirement schemes. Selectors update
 bookmark fragments such as `#year=2025_26&scheme=standard-requirement`; the base URL
 opens the latest standard requirements. Without JavaScript, all requirements are
-shown sequentially. Old year/scheme URLs permanently redirect to their replacement.
+shown sequentially. Old year/scheme URLs are retired and return 404 after deployment.
 `site_generator/programme_routes.json` explicitly maps source filenames to stable
 programme slugs; add a mapping when introducing or renaming a programme.
 Requirements, course codes, titles, and term availability remain in the HTML.
 Shared CSS/scripts and course details live under `site/assets/`; schedules and
-prerequisites load when their course table opens, with a full-details fallback.
+prerequisites load when their course table opens, with a retry button if loading fails.
+JavaScript is required for these details; all year/scheme requirements remain in the HTML.
 Deploy these assets together with the HTML. Consolidated HTML has no size cutoff.
 The build verifies that every year/scheme and its requirement text/course rows survive consolidation.
 
@@ -84,13 +85,16 @@ than every rebuild. Keep `site_generator/site_tempdata/page_freshness.json` acro
 builds to preserve that history. The first build establishes today's baseline.
 
 
-For the URL-consolidation experiment, deploy the generated redirects on both hosts,
+For the URL-consolidation experiment, deploy the complete generated site on both hosts,
 resubmit `/sitemap.xml` in Search Console, and record the actual deployment date.
 No Change of Address request is needed because the domain remains unchanged.
 The pre-migration baseline is saved in
 `site_generator/site_tempdata/url_consolidation_baseline.json`. Compare combined
 old/new URL performance after deployment; a lower indexed-page count is expected.
-Keep permanent redirects in place for at least one year.
+The legacy detail files, their redirects and standalone HTML course-detail fallbacks
+are deliberately removed for this experiment. A root 404.html prevents Cloudflare
+from serving the homepage at retired addresses. Home entry points and normal
+.html/index aliases of current pages remain usable.
 
 Build variants:
 
@@ -211,12 +215,10 @@ programme snapshot. Run the unified build after regeneration.
 │   ├── {year}/
 │   │   ├── index.html                  # Minor programme list
 │   │   ├── checker.html                # Interactive checker
-│   │   └── minors/                     # Legacy redirect fallbacks
 │   └── major/
 │       ├── index.html                  # Redirects to newest major year
 │       └── {year}/
 │           ├── index.html              # Complete major programme list
-│           └── majors/                 # Legacy redirect fallbacks
 ├── site_generator/                     # Static-site rendering and verification
 │   ├── generate_all_sites.py           # Recommended complete build command
 │   ├── generate_minor_site.py          # Minor JSON → site/{year}/

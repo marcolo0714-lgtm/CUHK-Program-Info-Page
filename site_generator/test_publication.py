@@ -39,7 +39,7 @@ cells=[cell];
 const container={open:true,dataset:{},querySelectorAll:()=>cells,querySelector:()=>messages[0],
  addEventListener(){},append:message=>messages.push(message)};
 global.window={applyTableSettings:()=>applied++};
-global.document={getElementById:()=>({dataset:{src:'../assets/details.js',fallback:'fallback.html'}}),
+global.document={getElementById:()=>({dataset:{src:'../assets/details.js'}}),
  querySelectorAll:selector=>selector==='details.course-details'?[container]:[],
  createElement:tag=>({remove(){messages=[];},addEventListener:(event,fn)=>{retry=fn;},append(){}}),
  head:{append(script){attempts++;queueMicrotask(()=>{if(attempts===1)script.onerror();
@@ -63,7 +63,7 @@ def test_canonical_links_preserve_dotted_programmes_and_query_strings():
     assert publication.canonical_link("https://example.com/about.html") == "https://example.com/about.html"
 
 
-def test_lazy_details_keep_crawlable_courses_and_complete_fallback(tmp_path):
+def test_lazy_details_keep_courses_without_extra_html_pages(tmp_path):
     source = """<html><head><style>td { padding:9px; }</style></head><body>
     <h1>Physics requirements</h1><details class="course-details">
     <summary>Show courses</summary><table style="--course-code-width:10%">
@@ -84,10 +84,9 @@ def test_lazy_details_keep_crawlable_courses_and_complete_fallback(tmp_path):
     assert len(payload) == 1
     assert "Prerequisite: PHYS 1000" in next(iter(payload.values()))
     assert "Monday 10:30" in next(iter(payload.values()))
-    fallback = (path.parent / source_node["data-fallback"]).resolve().read_text(encoding="utf-8")
-    assert "Prerequisite: PHYS 1000" in fallback and "Monday 10:30" in fallback
-    assert 'content="noindex,follow"' in fallback
-    assert 'href="../../2026_27/minors/Physics"' in fallback
+    assert not source_node.has_attr('data-fallback')
+    assert not list((tmp_path / 'assets/course-details').glob('*.html'))
+    assert 'Enable JavaScript' in result
     assert soup.find("a", string="Physics minor")["href"] == "../minors/Physics"
     assert soup.find("script", src=True) is not None
     for element in soup.select('script[src], link[rel="stylesheet"]'):
@@ -111,18 +110,18 @@ def test_freshness_ignores_shared_asset_changes_but_tracks_requirements(tmp_path
         assert site_metadata.page_freshness([page], tmp_path)["/index"] != "2020-01-01"
 
 
-def test_asset_cleanup_preserves_json_and_nested_fallback_dependencies(tmp_path):
+def test_asset_cleanup_preserves_json_and_nested_asset_dependencies(tmp_path):
     with patch.object(publication, "SITE", tmp_path):
         details = publication.asset('{"row":"<td>Monday</td>"}', ".json", "course-details")
         css = publication.asset("td { color: black; }", ".css")
-        fallback = publication.asset(f'<link href="{css}">', ".html", "course-details")
+        nested = publication.asset(f'const stylesheet = "{css}";', ".js", "course-details")
         obsolete = publication.asset("obsolete", ".js")
     (tmp_path / "index.html").write_text(
-        f'<div data-src="{details}" data-fallback="{fallback}"></div>', encoding="utf-8"
+        f'<div data-src="{details}" data-url="{nested}"></div>', encoding="utf-8"
     )
     publication.prune_assets(tmp_path)
     assert (tmp_path / details.lstrip("/")).exists()
-    assert (tmp_path / fallback.lstrip("/")).exists()
+    assert (tmp_path / nested.lstrip("/")).exists()
     assert (tmp_path / css.lstrip("/")).exists()
     assert not (tmp_path / obsolete.lstrip("/")).exists()
 
@@ -140,7 +139,7 @@ def test_freshness_tracks_checker_data_version(tmp_path):
         assert site_metadata.page_freshness([page], tmp_path)["/checker"] != "2020-01-01"
 
 
-def test_consolidated_programmes_preserve_every_year_scheme_and_redirect():
+def test_consolidated_programmes_preserve_requirements_and_retire_old_urls():
     from site_generator.verify_programmes import verify_programmes
     verify_programmes()
 

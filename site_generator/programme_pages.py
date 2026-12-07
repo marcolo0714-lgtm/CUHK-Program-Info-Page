@@ -190,27 +190,21 @@ def publish_programmes(kind, sources):
     for stale in directory.glob('*.html'):
         if stale.name not in expected:
             stale.unlink()
-    write_legacy_fallbacks(kind)
+    remove_legacy_pages(kind)
     print(f'Consolidated {panel_count} year/scheme requirements into {len(expected)} {kind} pages', flush=True)
 
 
-def write_legacy_fallbacks(kind):
-    """Regenerate local redirect documents independently of requirement rendering."""
-    _, legacy = programme_catalogue()
-    # Physical fallback documents preserve links during local/file browsing too.
-    for old, target in legacy.items():
-        if not old.endswith('.html') or not target.startswith('/' + kind + '/'):
-            continue
-        path = ROOT / 'site' / old.lstrip('/')
-        from posixpath import relpath
-        destination = relpath(target.split('#')[0] + '.html', '/' + path.parent.relative_to(ROOT / 'site').as_posix()) + '#' + target.split('#')[1]
-        safe = html.escape(destination, quote=True)
-        bookmark_script = ''
-        if kind == 'majors':
-            bookmark_script = '<script>(()=>{const scheme=new URLSearchParams(location.search).get("scheme");if(scheme){const url=new URL(' + json.dumps(destination) + ',location.href);const state=new URLSearchParams(url.hash.slice(1));state.set("scheme",scheme);url.hash=state.toString();location.replace(url.href);}})();</script>'
-        stub = f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex,follow"><link rel="canonical" href="{ORIGIN}{target.split("#")[0]}">{bookmark_script}<meta http-equiv="refresh" content="0;url={safe}"><title>Programme page moved</title></head><body><p>This programme has moved. <a href="{safe}">Open programme requirements</a>.</p></body></html>'
-        write_file(path, stub)
-
+def remove_legacy_pages(kind):
+    """Remove retired generated programme documents; no redirect stubs remain."""
+    site = (ROOT / 'site').resolve()
+    pattern = 'major/20??_??/majors/*.html' if kind == 'majors' else '20??_??/minors/*.html'
+    removed = 0
+    for path in site.glob(pattern):
+        if path.is_symlink() or not path.resolve().is_relative_to(site):
+            raise ValueError(f'Legacy page escaped site/: {path}')
+        path.unlink()
+        removed += 1
+    print(f'Removed {removed} retired {kind} documents', flush=True)
 
 
 def refresh_selection_scripts():

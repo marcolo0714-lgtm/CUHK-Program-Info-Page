@@ -4,7 +4,7 @@ from hashlib import sha256
 import json
 import re
 from pathlib import Path
-from urllib.parse import unquote, urlsplit, parse_qs
+from urllib.parse import urlsplit
 import xml.etree.ElementTree as ET
 
 from bs4 import BeautifulSoup
@@ -59,27 +59,26 @@ def verify_programmes(site=None):
         panel_count += len(panels)
     cloudflare = {line.split()[0]: line.split()[1] for line in (site / '_redirects').read_text(encoding='utf-8').splitlines() if line and not line.startswith('#')}
     vercel = {rule['source']: rule['destination'] for rule in json.loads((site / 'vercel.json').read_text(encoding='utf-8'))['redirects']}
-    for old, target in legacy.items():
-        if cloudflare.get(old) != target:
-            raise RuntimeError(f'Missing direct redirect: {old} -> {target}')
-        pattern = re.sub(r'([()+*?:{}])', r'\\\1', old)
-        if vercel.get(pattern) != target:
-            raise RuntimeError(f'Missing Vercel clean/.html redirect: {old} -> {target}')
-        parts = urlsplit(target)
-        require_path = site / (parts.path.lstrip('/') + '.html')
-        if not require_path.exists() or parts.path not in catalogue:
-            raise RuntimeError(f'Redirect has no programme: {old} -> {target}')
-        state = parse_qs(parts.fragment)
-        entry = catalogue[parts.path]['years'].get(state['year'][0])
-        if entry is None or state.get('scheme', [entry['default']])[0] not in {s['id'] for s in entry['schemes']}:
-            raise RuntimeError(f'Redirect lost its year/scheme: {old}')
+    for old in legacy:
+        if old in cloudflare or re.sub(r'([()+*?:{}])', r'\\\1', old) in vercel:
+            raise RuntimeError(f'Retired URL still redirects: {old}')
+        if old.endswith('.html') and (site / old.lstrip('/')).exists():
+            raise RuntimeError(f'Retired document still exists: {old}')
+    if not (site / '404.html').exists():
+        raise RuntimeError('Missing 404 page: retired URLs could fall back to the homepage')
     locations = {element.text for element in ET.parse(site / 'sitemap.xml').iter('{http://www.sitemaps.org/schemas/sitemap/0.9}loc')}
     if any(ORIGIN + route not in locations for route in catalogue) or any(
         '/minors/' in url and not urlsplit(url).path.startswith('/minors/') or
         '/major/' in url and '/majors/' in url for url in locations
     ):
         raise RuntimeError('Sitemap does not consistently list consolidated programme pages')
-    print(f'Programme integrity: OK ({len(catalogue)} programmes, {panel_count} year/scheme panels, {len(legacy)} legacy redirects)')
+    # Only sitemap documents and the two home entry points / error response may remain.
+    allowed = {urlsplit(url).path.lstrip('/') + ('index.html' if urlsplit(url).path.endswith('/') else '.html') for url in locations}
+    allowed.update({'index.html', 'major/index.html', '404.html'})
+    unexpected = {p.relative_to(site).as_posix() for p in site.rglob('*.html')} - allowed
+    if unexpected:
+        raise RuntimeError(f'Unexpected content pages outside sitemap: {sorted(unexpected)}')
+    print(f'Programme integrity: OK ({len(catalogue)} programmes, {panel_count} year/scheme panels, {len(legacy)} retired URLs)')
 
 
 if __name__ == '__main__':
